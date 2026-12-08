@@ -1,0 +1,38 @@
+Subject: [PATCH] drm/msm: make larger GEM backing folios opt-in
+
+The hosted XNU DRM bridge maps GEM memory into a kernel using 16 KiB
+VM pages. On a 4 KiB Linux host, the shared object needs naturally
+aligned, physically contiguous groups of four pages.
+
+Use the DRM core's per-device tmpfs mount to prefer larger folios
+without changing the host-wide shmem policy. This is an allocation
+hint. Consumers still have to validate the resulting physical layout.
+
+diff --git a/drivers/gpu/drm/msm/msm_drv.c b/drivers/gpu/drm/msm/msm_drv.c
+--- a/drivers/gpu/drm/msm/msm_drv.c
++++ b/drivers/gpu/drm/msm/msm_drv.c
+@@ -58,6 +58,10 @@
+ MODULE_PARM_DESC(separate_gpu_kms, "Use separate DRM device for the GPU (0=single DRM device for both GPU and display (default), 1=two DRM devices)");
+ module_param(separate_gpu_kms, bool, 0400);
+ 
++static bool gem_hugepages;
++MODULE_PARM_DESC(gem_hugepages, "Prefer larger folios for MSM GEM backing (default off)");
++module_param(gem_hugepages, bool, 0444);
++
+ DECLARE_FAULT_ATTR(fail_gem_alloc);
+ DECLARE_FAULT_ATTR(fail_gem_iova);
+ 
+@@ -120,6 +124,13 @@
+ 	ddev->dev_private = priv;
+ 	priv->dev = ddev;
+ 
++	if (gem_hugepages) {
++		ret = drm_gem_huge_mnt_create(ddev, "within_size");
++		if (ret)
++			drm_warn(ddev, "Could not enable larger GEM backing folios: %d\n",
++				 ret);
++	}
++
+ 	INIT_LIST_HEAD(&priv->objects);
+ 	mutex_init(&priv->obj_lock);
+ 

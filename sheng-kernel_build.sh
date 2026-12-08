@@ -26,13 +26,16 @@ cd linux
 # git apply *patch
 # rm *patch
 
-if git apply --check ../patch/fix-nanosic-key-repeat.patch; then
-    git apply ../patch/fix-nanosic-key-repeat.patch
-    echo "✅ Patch fix-nanosic-key-repeat.patch berhasil diterapkan!"
-else
-    echo "❌ Gagal menerapkan patch fix-nanosic-key-repeat.patch!"
-    exit 1
-fi
+for p in ../patch/*.patch; do
+    [ -f "$p" ] || continue
+    if git apply --check "$p"; then
+        git apply "$p"
+        echo "✅ Patch $(basename "$p") berhasil diterapkan!"
+    else
+        echo "❌ Gagal menerapkan patch $(basename "$p")!"
+        exit 1
+    fi
+done
 
 cp ../sm8550.config .config
 make ARCH=arm64 CC="ccache clang" LLVM=1 olddefconfig
@@ -84,8 +87,8 @@ install -Dm644 Image.gz-dtb_sheng \
     $PKGDIR/boot/Image.gz-dtb_sheng
 
 mv Image.gz-dtb_sheng zImage_sheng
-../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=linux cma=3840M@0x8c0000000-0xa00000000 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
-../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=userdata cma=3840M@0x8c0000000-0xa00000000 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
+../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=linux cma=3840M@0x8c0000000-0xa00000000 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
+../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=userdata cma=3840M@0x8c0000000-0xa00000000 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
 
 ukify build \
   --linux=arch/arm64/boot/Image \
