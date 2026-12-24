@@ -31,7 +31,11 @@ distro_version="trixie"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
 # 🔥 MULTI FLAVOUR
-FLAVOURS=("gnome-shell-mobile")
+if [ "$distro_variant" = "macos" ]; then
+    FLAVOURS=("macos-cage")
+else
+    FLAVOURS=("gnome-shell-mobile")
+fi
 BOOTMODES=("dual")
 
 for FLAVOUR in "${FLAVOURS[@]}"; do
@@ -178,6 +182,160 @@ EOF
 
     chroot rootdir systemctl enable NetworkManager
     chroot rootdir systemctl set-default graphical.target
+
+# =========================
+# 🍎 MINIMAL MACOS USERSPACE (NO GNOME — CAGE WAYLAND + BOOT MENU)
+# =========================
+elif [ "$distro_variant" = "macos" ]; then
+    echo "🍎 Configuring minimal Debian Trixie + Cage Wayland + Direct macOS Userspace (no GNOME)..."
+
+    cat > rootdir/etc/apt/sources.list.d/debian.sources <<EOF
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.debian.org/debian-security
+Suites: trixie-security
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+    : > rootdir/etc/apt/sources.list
+
+    chroot rootdir apt update
+    chroot rootdir apt install -y --no-install-recommends \
+        cage seatd xwayland \
+        mesa-vulkan-drivers libegl1 libgbm1 libdrm2 libwayland-client0 libwayland-egl1 libxkbcommon0 \
+        pipewire pipewire-pulse pipewire-alsa wireplumber alsa-utils \
+        python3 git ca-certificates iproute2 brightnessctl zram-tools \
+        kbd console-setup
+
+    # Create user with full hardware group access (DRM, input, audio, seat, network)
+    chroot rootdir useradd -m -s /bin/bash "$USERNAME"
+    echo "$USERNAME:$PASSWORD" | chroot rootdir chpasswd
+    chroot rootdir usermod -aG sudo,video,render,audio,input,netdev "$USERNAME" || true
+    chroot rootdir usermod -aG _seatd "$USERNAME" 2>/dev/null || chroot rootdir usermod -aG seat "$USERNAME" 2>/dev/null || true
+
+    # Allow passwordless sudo for reboot/brightness/network helpers if desired
+    echo "$USERNAME ALL=(ALL) NOPASSWD: /sbin/reboot, /sbin/poweroff" > "rootdir/etc/sudoers.d/90-$USERNAME-power"
+    chmod 0440 "rootdir/etc/sudoers.d/90-$USERNAME-power"
+
+    # Realtime priority headroom for ikernel UI + PipeWire audio threads (SCHED_FIFO 1..45)
+    mkdir -p rootdir/etc/security/limits.d
+    cat > rootdir/etc/security/limits.d/99-macos-rt.conf <<'EOF'
+@video - rtprio 45
+@audio - rtprio 45
+@video - memlock unlimited
+EOF
+
+    # Pre-clone xnu-userspaces helper repo into /opt/xnu-userspaces
+    git clone --depth 1 https://github.com/alghiffaryfa19/xnu-userspaces.git rootdir/opt/xnu-userspaces || true
+    chroot rootdir chown -R "$USERNAME:$USERNAME" /opt/xnu-userspaces 2>/dev/null || true
+
+    # Launcher: runs macOS userspace fullscreen inside lightweight Cage Wayland compositor
+    cat > rootdir/usr/local/bin/start-macos-userspace <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Locate xnu-userspaces checkout (prefer user home, fallback /opt/xnu-userspaces)
+XNU_DIR=""
+for cand in "$HOME/apps/xnu-userspaces" "/opt/xnu-userspaces"; do
+  if [ -x "$cand/track2-idroid-linux/run-macos-wayland.sh" ]; then
+    XNU_DIR="$cand"
+    break
+  fi
+done
+
+if [ -z "$XNU_DIR" ]; then
+  echo "ERROR: xnu-userspaces tidak ditemukan di ~/apps/xnu-userspaces atau /opt/xnu-userspaces."
+  echo "Masuk ke CLI shell..."
+  exec /bin/bash -l
+fi
+
+if [ ! -x "$XNU_DIR/work/runtime/bin/ikernel" ] || [ ! -d "$XNU_DIR/work/idroid-mac/root/System" ]; then
+  echo "============================================================"
+  echo " macOS rootfs / ikernel belum disiapkan di: $XNU_DIR/work"
+  echo " Silakan siapkan work/runtime/bin/ikernel & work/idroid-mac"
+  echo " lalu jalankan kembali: start-macos-userspace"
+  echo "============================================================"
+  exec /bin/bash -l
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
+
+# Start PipeWire audio daemon in user session if available
+systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null || true
+
+# Fullscreen macOS via Cage (no GNOME overhead, ~20 MB RAM!)
+export WLR_BACKENDS="${WLR_BACKENDS:-drm,libinput}"
+export IDROID_GPU_BACKEND="${IDROID_GPU_BACKEND:-nativemetal}"
+export IDROID_FULLSCREEN=1
+exec cage -s -- "$XNU_DIR/track2-idroid-linux/run-macos-wayland.sh"
+EOF
+    chmod 0755 rootdir/usr/local/bin/start-macos-userspace
+
+    # Interactive Boot Menu on tty1: choose macOS Userspace (default 5s) or Linux CLI
+    cat > rootdir/usr/local/bin/macos-boot-menu <<'EOF'
+#!/usr/bin/env bash
+clear || true
+echo "=========================================================="
+echo "   Xiaomi Pad 6S Pro (sheng) — Minimal Linux / macOS"
+echo "=========================================================="
+echo "   [1] macOS 27 Userspace (NativeMetal + Cage)  [Default]"
+echo "   [2] Linux CLI Shell (Debian Trixie ARM64)"
+echo "   [3] Reboot"
+echo "=========================================================="
+printf "Pilih [1/2/3] (otomatis masuk macOS dalam 5 detik): "
+
+CHOICE=""
+if read -r -t 5 -n 1 CHOICE; then
+  echo ""
+else
+  echo ""
+  CHOICE="1"
+fi
+
+case "${CHOICE:-1}" in
+  2|c|C)
+    echo "Masuk ke Linux CLI Shell. Ketik 'start-macos-userspace' kapan saja untuk masuk macOS."
+    exec /bin/bash -l
+    ;;
+  3|r|R)
+    sudo /sbin/reboot
+    ;;
+  *)
+    echo "Memulai macOS 27 Userspace (tanpa GNOME)..."
+    exec /usr/local/bin/start-macos-userspace
+    ;;
+esac
+EOF
+    chmod 0755 rootdir/usr/local/bin/macos-boot-menu
+
+    # Autologin on tty1 (no display manager / GDM3)
+    mkdir -p rootdir/etc/systemd/system/getty@tty1.service.d
+    cat > rootdir/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $USERNAME --noclear %I \$TERM
+EOF
+
+    # Trigger boot menu automatically on tty1 login
+    cat >> "rootdir/home/$USERNAME/.bash_profile" <<'EOF'
+
+# Auto-launch macOS / CLI boot menu on tty1
+if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$(tty 2>/dev/null)" = "/dev/tty1" ] && [ -z "${MACOS_BOOT_MENU_SHOWN:-}" ]; then
+  export MACOS_BOOT_MENU_SHOWN=1
+  exec /usr/local/bin/macos-boot-menu
+fi
+EOF
+    chroot rootdir chown "$USERNAME:$USERNAME" "/home/$USERNAME/.bash_profile"
+
+    chroot rootdir systemctl enable NetworkManager seatd
+    chroot rootdir systemctl set-default multi-user.target
 fi
 
 # =========================

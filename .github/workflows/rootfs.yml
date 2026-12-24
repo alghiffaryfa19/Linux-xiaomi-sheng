@@ -18,10 +18,12 @@ on:
       build_type:
         description: "Type"
         options:
+          - macos-only
           - desktop-only
+          - all
         required: true
         type: choice
-        default: "all"
+        default: "macos-only"
       skip_release:
         description: "GitHub Release"
         required: false
@@ -121,7 +123,7 @@ jobs:
       packages: read
     strategy:
       matrix:
-        distro: ${{ fromJSON('["debian-desktop"]') }}
+        distro: ${{ github.event.inputs.build_type == 'macos-only' && fromJSON('["debian-macos"]') || github.event.inputs.build_type == 'desktop-only' && fromJSON('["debian-desktop"]') || fromJSON('["debian-macos", "debian-desktop"]') }}
       fail-fast: false
 
     steps:
