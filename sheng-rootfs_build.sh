@@ -419,8 +419,12 @@ else
     echo "PARTLABEL=userdata / ext4 defaults,x-systemd.growfs 0 1" > rootdir/etc/fstab
 fi
 
-# clean
-chroot rootdir update-initramfs -c -k all || true
+# Build initramfs explicitly for the installed kernel version in /lib/modules
+KVER=$(ls rootdir/lib/modules 2>/dev/null | head -n 1 || true)
+if [ -n "$KVER" ]; then
+    echo "🔧 Building initramfs for kernel: $KVER"
+    chroot rootdir update-initramfs -c -k "$KVER"
+fi
 chroot rootdir apt clean
 
 # Build Android boot.img WITH initramfs (required by Xiaomi Pad 6S Pro ABL for reliable boot)
@@ -446,6 +450,10 @@ if [ -f "$KIMG_FILE" ] && [ -f "$INITRD_FILE" ]; then
         --id \
         -o "$BOOT_IMG_OUT"
     echo "✅ DONE BOOT IMG (with initramfs): $BOOT_IMG_OUT ($(du -h "$BOOT_IMG_OUT" | cut -f1))"
+else
+    echo "❌ WARNING: Missing KIMG_FILE ($KIMG_FILE) or INITRD_FILE ($INITRD_FILE)"
+    ls -la rootdir/boot/ rootdir/lib/modules/ || true
+    exit 1
 fi
 
 # unmount
