@@ -18,12 +18,13 @@ on:
       build_type:
         description: "Type"
         options:
+          - cli-only
           - macos-only
           - desktop-only
           - all
         required: true
         type: choice
-        default: "macos-only"
+        default: "cli-only"
       boot_mode:
         description: "Boot mode (dual = custom partition, single = userdata)"
         options:
@@ -135,7 +136,7 @@ jobs:
       packages: read
     strategy:
       matrix:
-        distro: ${{ github.event.inputs.build_type == 'macos-only' && fromJSON('["debian-macos"]') || github.event.inputs.build_type == 'desktop-only' && fromJSON('["debian-desktop"]') || fromJSON('["debian-macos", "debian-desktop"]') }}
+        distro: ${{ github.event.inputs.build_type == 'cli-only' && fromJSON('["debian-cli"]') || github.event.inputs.build_type == 'macos-only' && fromJSON('["debian-macos"]') || github.event.inputs.build_type == 'desktop-only' && fromJSON('["debian-desktop"]') || fromJSON('["debian-cli", "debian-macos", "debian-desktop"]') }}
       fail-fast: false
 
     steps:

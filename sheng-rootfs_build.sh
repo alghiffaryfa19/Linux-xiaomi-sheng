@@ -33,7 +33,9 @@ distro_version="trixie"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
 # 🔥 MULTI FLAVOUR
-if [ "$distro_variant" = "macos" ]; then
+if [ "$distro_variant" = "cli" ]; then
+    FLAVOURS=("cli")
+elif [ "$distro_variant" = "macos" ]; then
     FLAVOURS=("macos-cage")
 else
     FLAVOURS=("gnome-shell-mobile")
@@ -184,6 +186,97 @@ EOF
 
     chroot rootdir systemctl enable NetworkManager
     chroot rootdir systemctl set-default graphical.target
+
+# =========================
+# 💻 MINIMAL CLI-ONLY (NO GNOME, NO AUTO-CAGE — MANUAL INSTALL VIA NMCLI/APT)
+# =========================
+elif [ "$distro_variant" = "cli" ]; then
+    echo "💻 Configuring minimal Debian Trixie CLI-only rootfs (keyboard + login + nmcli + USB SSH)..."
+
+    cat > rootdir/etc/apt/sources.list.d/debian.sources <<EOF
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.debian.org/debian-security
+Suites: trixie-security
+Components: main contrib non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+    : > rootdir/etc/apt/sources.list
+
+    chroot rootdir apt update
+    chroot rootdir apt install -y --no-install-recommends \
+        ca-certificates iproute2 brightnessctl zram-tools \
+        kbd console-setup python3
+
+    # Create user with full hardware group access
+    chroot rootdir useradd -m -s /bin/bash "$USERNAME"
+    echo "$USERNAME:$PASSWORD" | chroot rootdir chpasswd
+    chroot rootdir usermod -aG sudo,video,render,audio,input,netdev "$USERNAME" || true
+
+    # Allow login/autologin to succeed when kernel cmdline has audit=0
+    sed -i 's/^\(session[[:space:]]*\)required\([[:space:]]*pam_loginuid\.so\)/\1optional\2/' rootdir/etc/pam.d/login 2>/dev/null || true
+
+    # Autologin directly to clean bash CLI on tty1 (no Cage/Wayland autostart)
+    mkdir -p rootdir/etc/systemd/system/getty@tty1.service.d
+    cat > rootdir/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $USERNAME --noclear %I \$TERM
+EOF
+
+    # USB Ethernet gadget (ECM) for SSH debug over USB-C (172.16.42.1/24)
+    cat > rootdir/usr/local/bin/usb-gadget-net.sh <<'EOF'
+#!/usr/bin/env bash
+set -e
+modprobe libcomposite 2>/dev/null || true
+G=/sys/kernel/config/usb_gadget/g1
+[ -d /sys/kernel/config/usb_gadget ] || mount -t configfs none /sys/kernel/config 2>/dev/null || exit 0
+[ -d "$G" ] && exit 0
+mkdir -p "$G"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+mkdir -p "$G/strings/0x409"
+echo "sheng-linux" > "$G/strings/0x409/serialnumber"
+echo "Xiaomi" > "$G/strings/0x409/manufacturer"
+echo "Pad 6S Pro Linux" > "$G/strings/0x409/product"
+mkdir -p "$G/configs/c.1/strings/0x409"
+echo "ECM" > "$G/configs/c.1/strings/0x409/configuration"
+mkdir -p "$G/functions/ecm.usb0"
+ln -sf "$G/functions/ecm.usb0" "$G/configs/c.1/"
+UDC=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+  [ -n "$UDC" ] && break
+  sleep 1
+done
+[ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
+sleep 1
+ip link set usb0 up 2>/dev/null || true
+ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
+EOF
+    chmod 0755 rootdir/usr/local/bin/usb-gadget-net.sh
+    cat > rootdir/etc/systemd/system/usb-gadget-net.service <<'EOF'
+[Unit]
+Description=USB ECM Ethernet Gadget (172.16.42.1)
+After=systemd-udev-settle.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/usb-gadget-net.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+    chroot rootdir systemctl enable NetworkManager ssh usb-gadget-net.service
+    chroot rootdir systemctl enable sheng-devauth 2>/dev/null || true
+    chroot rootdir systemctl set-default multi-user.target
 
 # =========================
 # 🍎 MINIMAL MACOS USERSPACE (NO GNOME — CAGE WAYLAND + BOOT MENU)
