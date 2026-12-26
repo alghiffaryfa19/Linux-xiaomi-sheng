@@ -53,7 +53,7 @@ ROOTFS_IMG="${distro_type}_${distro_version}_${FLAVOUR}_${MODE}_${TIMESTAMP}.img
 rm -rf rootdir || true
 
 truncate -s $IMAGE_SIZE "$ROOTFS_IMG"
-mkfs.ext4 "$ROOTFS_IMG"
+mkfs.ext4 -U "$FILESYSTEM_UUID" -O ^metadata_csum_seed "$ROOTFS_IMG"
 
 mkdir rootdir
 mount -o loop "$ROOTFS_IMG" rootdir
@@ -330,8 +330,8 @@ umount rootdir || true
 
 rm -rf rootdir
 
-# uuid
-tune2fs -U $FILESYSTEM_UUID "$ROOTFS_IMG"
+# Verify filesystem integrity before compressing
+e2fsck -fy "$ROOTFS_IMG" || true
 
 echo "✅ DONE: $ROOTFS_IMG"
 
