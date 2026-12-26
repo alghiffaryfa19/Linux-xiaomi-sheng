@@ -236,6 +236,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: "📤 Upload boot.img (with initramfs)"
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-initramfs-${{ matrix.distro }}-${{ github.event.inputs.boot_mode || 'dual' }}
+          path: "boot_*.img"
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: "🚀 直接上传小文件到Release"
         if: ${{ !github.event.inputs.skip_release && steps.build_rootfs.outputs.file_size_gb < 2 }}
         uses: softprops/action-gh-release@v1

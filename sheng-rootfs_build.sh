@@ -74,7 +74,7 @@ chroot rootdir apt update
 chroot rootdir apt install -y \
     systemd sudo vim wget curl \
     network-manager openssh-server \
-    wpasupplicant dbus
+    wpasupplicant dbus initramfs-tools zstd
 
 echo "📦 Installing device-specific .deb packages..."
 
@@ -420,7 +420,33 @@ else
 fi
 
 # clean
+chroot rootdir update-initramfs -c -k all || true
 chroot rootdir apt clean
+
+# Build Android boot.img WITH initramfs (required by Xiaomi Pad 6S Pro ABL for reliable boot)
+INITRD_FILE=$(ls rootdir/boot/initrd.img-* 2>/dev/null | head -n 1 || true)
+KIMG_FILE="rootdir/boot/Image.gz-dtb_sheng"
+if [ -f "$KIMG_FILE" ] && [ -f "$INITRD_FILE" ]; then
+    chmod +x ./mkbootimg
+    if [ "$MODE" = "dual" ]; then
+        BOOT_PARTLABEL="$DUAL_PARTLABEL"
+    else
+        BOOT_PARTLABEL="userdata"
+    fi
+    BOOT_IMG_OUT="boot_${FLAVOUR}_${MODE}_${TIMESTAMP}.img"
+    ./mkbootimg \
+        --kernel "$KIMG_FILE" \
+        --ramdisk "$INITRD_FILE" \
+        --cmdline "root=PARTLABEL=${BOOT_PARTLABEL} rootwait rw fsck.repair=yes console=tty0 quiet loglevel=3 audit=0 udmabuf.size_limit_mb=512 swiotlb=8192" \
+        --base 0x00000000 \
+        --kernel_offset 0x00008000 \
+        --ramdisk_offset 0x01000000 \
+        --tags_offset 0x01e00000 \
+        --pagesize 4096 \
+        --id \
+        -o "$BOOT_IMG_OUT"
+    echo "✅ DONE BOOT IMG (with initramfs): $BOOT_IMG_OUT ($(du -h "$BOOT_IMG_OUT" | cut -f1))"
+fi
 
 # unmount
 umount rootdir/dev/pts || true
