@@ -97,16 +97,16 @@ install -Dm644 Image.gz-dtb_sheng \
 
 mv Image.gz-dtb_sheng zImage_sheng
 if [ "$BOOT_MODE" = "single" ]; then
-    ../mkbootimg --kernel zImage_sheng --cmdline "console=tty0 fbcon=rotate:1 loglevel=7 root=PARTLABEL=userdata cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=userdata rootwait rw fsck.repair=yes console=tty0 udmabuf.size_limit_mb=512 swiotlb=8192" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
 else
-    ../mkbootimg --kernel zImage_sheng --cmdline "console=tty0 fbcon=rotate:1 loglevel=7 root=PARTLABEL=${ROOT_PARTLABEL} cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
-    ../mkbootimg --kernel zImage_sheng --cmdline "console=tty0 fbcon=rotate:1 loglevel=7 root=PARTLABEL=${ROOT_PARTLABEL} cma=3840M@0x8c0000000-0xa00000000 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot_xnulinux.img
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=${ROOT_PARTLABEL} rootwait rw fsck.repair=yes console=tty0 udmabuf.size_limit_mb=512 swiotlb=8192" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=${ROOT_PARTLABEL} rootwait rw fsck.repair=yes console=tty0 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 swiotlb=8192" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot_xnulinux.img
 fi
 
 ukify build \
   --linux=arch/arm64/boot/Image \
   --devicetree=arch/arm64/boot/dts/qcom/sm8550-xiaomi-sheng.dtb \
-  --cmdline="console=tty0 fbcon=rotate:1 loglevel=7 root=PARTLABEL=${ROOT_PARTLABEL} rootwait rw" \
+  --cmdline="root=PARTLABEL=${ROOT_PARTLABEL} rootwait rw console=tty0 udmabuf.size_limit_mb=512 swiotlb=8192" \
   --output=../bootaa64.efi
 
 # =========================
