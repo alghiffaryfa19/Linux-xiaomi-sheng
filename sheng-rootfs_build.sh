@@ -244,6 +244,9 @@ EOF
         exit 1
     fi
 
+    # Allow login/autologin to succeed when kernel cmdline has audit=0 (prevents pam_loginuid PAM_ABORT)
+    sed -i 's/^\(session[[:space:]]*\)required\([[:space:]]*pam_loginuid\.so\)/\1optional\2/' rootdir/etc/pam.d/login 2>/dev/null || true
+
     # Autologin on tty1 (no display manager / GDM3)
     mkdir -p rootdir/etc/systemd/system/getty@tty1.service.d
     cat > rootdir/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
