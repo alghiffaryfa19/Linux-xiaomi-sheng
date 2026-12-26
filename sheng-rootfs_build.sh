@@ -17,6 +17,8 @@ DISTRO=$1
 KERNEL=$2
 USERNAME=$3
 PASSWORD=$4
+BOOT_MODE="${5:-dual}"
+DUAL_PARTLABEL="${6:-linux}"
 
 distro_type=$(echo "$DISTRO" | cut -d'-' -f1)
 distro_variant=$(echo "$DISTRO" | cut -d'-' -f2)
@@ -36,7 +38,7 @@ if [ "$distro_variant" = "macos" ]; then
 else
     FLAVOURS=("gnome-shell-mobile")
 fi
-BOOTMODES=("dual")
+BOOTMODES=("$BOOT_MODE")
 
 for FLAVOUR in "${FLAVOURS[@]}"; do
 for MODE in "${BOOTMODES[@]}"; do
@@ -270,7 +272,7 @@ fi
 # =========================
 
 if [ "$MODE" = "dual" ]; then
-    echo "PARTLABEL=linux / ext4 defaults,x-systemd.growfs 0 1" > rootdir/etc/fstab
+    echo "PARTLABEL=${DUAL_PARTLABEL} / ext4 defaults,x-systemd.growfs 0 1" > rootdir/etc/fstab
 else
     echo "PARTLABEL=userdata / ext4 defaults,x-systemd.growfs 0 1" > rootdir/etc/fstab
 fi

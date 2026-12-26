@@ -1,3 +1,12 @@
+BOOT_MODE="${3:-dual}"
+DUAL_PARTLABEL="${4:-linux}"
+if [ "$BOOT_MODE" = "single" ]; then
+    ROOT_PARTLABEL="userdata"
+else
+    ROOT_PARTLABEL="$DUAL_PARTLABEL"
+fi
+echo "⚙️ Boot mode: $BOOT_MODE (root=PARTLABEL=$ROOT_PARTLABEL)"
+
 # 仅在未设置环境变量时配置ccache
 if [ -z "$CCACHE_DIR" ]; then
     export CCACHE_DIR="/home/runner/.ccache"
@@ -87,14 +96,17 @@ install -Dm644 Image.gz-dtb_sheng \
     $PKGDIR/boot/Image.gz-dtb_sheng
 
 mv Image.gz-dtb_sheng zImage_sheng
-../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=linux cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
-../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=userdata cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
-../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=linux cma=3840M@0x8c0000000-0xa00000000 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot_xnulinux.img
+if [ "$BOOT_MODE" = "single" ]; then
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=userdata cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_singleboot.img
+else
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=${ROOT_PARTLABEL} cma=256M udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot.img
+    ../mkbootimg --kernel zImage_sheng --cmdline "root=PARTLABEL=${ROOT_PARTLABEL} cma=3840M@0x8c0000000-0xa00000000 msm.gem_hugepages=1 udmabuf.size_limit_mb=512 rootwait rw fsck.repair=yes" --base 0x00000000 --kernel_offset 0x00008000 --tags_offset 0x01e00000 --pagesize 4096 --id -o ../boot_sheng_dualboot_xnulinux.img
+fi
 
 ukify build \
   --linux=arch/arm64/boot/Image \
   --devicetree=arch/arm64/boot/dts/qcom/sm8550-xiaomi-sheng.dtb \
-  --cmdline="console=tty0 root=PARTLABEL=linux rootwait rw" \
+  --cmdline="console=tty0 root=PARTLABEL=${ROOT_PARTLABEL} rootwait rw" \
   --output=../bootaa64.efi
 
 # =========================

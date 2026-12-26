@@ -7,6 +7,18 @@ on:
         description: "Kernel Version (Ex: 7.3.4)"
         required: true
         default: "7.3.4"
+      boot_mode:
+        description: "Boot mode (dual = custom partition, single = userdata)"
+        options:
+          - dual
+          - single
+        required: true
+        type: choice
+        default: "dual"
+      dual_partition:
+        description: "Nama partisi (PARTLABEL) untuk dual boot (default: linux)"
+        required: false
+        default: "linux"
 
 jobs:
   build:
@@ -62,7 +74,11 @@ jobs:
 
           # 执行编译
           # 传递环境变量给编译脚本
-          bash sheng-kernel_build.sh "${{ github.event.inputs.kernel_version || '7.3.4' }}" "${{ github.workspace }}"
+          bash sheng-kernel_build.sh \
+            "${{ github.event.inputs.kernel_version || '7.3.4' }}" \
+            "${{ github.workspace }}" \
+            "${{ github.event.inputs.boot_mode || 'dual' }}" \
+            "${{ github.event.inputs.dual_partition || 'linux' }}"
 
           echo "✅ 内核编译完成"
           echo "📊 编译后ccache统计:"
@@ -94,16 +110,25 @@ jobs:
           if-no-files-found: error
 
       - name: Upload single boot.img
+        if: ${{ github.event.inputs.boot_mode == 'single' }}
         uses: actions/upload-artifact@v4
         with:
           name: boot_single.img
           path: ${{ github.workspace }}/boot_sheng_singleboot.img
 
       - name: Upload dual boot.img
+        if: ${{ github.event.inputs.boot_mode != 'single' }}
         uses: actions/upload-artifact@v4
         with:
-          name: boot_dual.img
+          name: boot_dual_${{ github.event.inputs.dual_partition || 'linux' }}.img
           path: ${{ github.workspace }}/boot_sheng_dualboot.img
+
+      - name: Upload dual xnulinux boot.img
+        if: ${{ github.event.inputs.boot_mode != 'single' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot_dual_${{ github.event.inputs.dual_partition || 'linux' }}_xnulinux.img
+          path: ${{ github.workspace }}/boot_sheng_dualboot_xnulinux.img
 
       - name: Upload efi file
         uses: actions/upload-artifact@v4

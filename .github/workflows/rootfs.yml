@@ -24,6 +24,18 @@ on:
         required: true
         type: choice
         default: "macos-only"
+      boot_mode:
+        description: "Boot mode (dual = custom partition, single = userdata)"
+        options:
+          - dual
+          - single
+        required: true
+        type: choice
+        default: "dual"
+      dual_partition:
+        description: "Nama partisi (PARTLABEL) untuk dual boot (default: linux)"
+        required: false
+        default: "linux"
       skip_release:
         description: "GitHub Release"
         required: false
@@ -169,19 +181,22 @@ jobs:
           USERNAME="${{ github.event.inputs.username }}"
           PASSWORD="${{ github.event.inputs.password }}"
           KERNEL_VER="${{ needs.prepare-release.outputs.kernel_version }}"
+          BOOT_MODE="${{ github.event.inputs.boot_mode || 'dual' }}"
+          DUAL_PARTITION="${{ github.event.inputs.dual_partition || 'linux' }}"
 
           echo "========================================"
           echo "开始构建 RootFS"
           echo "----------------------------------------"
           echo "发行版: $DISTRO"
           echo "内核: $KERNEL_VER"
+          echo "Boot Mode: $BOOT_MODE (partition: $DUAL_PARTITION)"
           echo "Runner: $(uname -m)"
           echo "时间: $(date)"
           echo "========================================"
 
           # 赋予执行权限并执行构建脚本
           chmod +x sheng-rootfs_build.sh
-          sudo bash ./sheng-rootfs_build.sh "$DISTRO" "$KERNEL_VER" "$USERNAME" "$PASSWORD"
+          sudo bash ./sheng-rootfs_build.sh "$DISTRO" "$KERNEL_VER" "$USERNAME" "$PASSWORD" "$BOOT_MODE" "$DUAL_PARTITION"
 
           # 检查构建结果 - 查找动态生成的压缩包
           # 查找所有.7z文件
