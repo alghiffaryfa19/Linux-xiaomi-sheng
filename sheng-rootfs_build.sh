@@ -282,7 +282,12 @@ mkdir -p "$G/configs/c.1/strings/0x409"
 echo "ECM" > "$G/configs/c.1/strings/0x409/configuration"
 mkdir -p "$G/functions/ecm.usb0"
 ln -sf "$G/functions/ecm.usb0" "$G/configs/c.1/"
-UDC=$(ls /sys/class/udc | head -n 1)
+UDC=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+  [ -n "$UDC" ] && break
+  sleep 1
+done
 [ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
 sleep 1
 ip link set usb0 up 2>/dev/null || true
@@ -292,7 +297,7 @@ EOF
     cat > rootdir/etc/systemd/system/usb-gadget-net.service <<'EOF'
 [Unit]
 Description=USB ECM Ethernet Gadget (172.16.42.1)
-After=local-fs.target
+After=systemd-udev-settle.service local-fs.target
 
 [Service]
 Type=oneshot
