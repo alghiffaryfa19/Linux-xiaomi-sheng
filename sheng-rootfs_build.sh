@@ -419,6 +419,70 @@ else
     echo "PARTLABEL=userdata / ext4 defaults,x-systemd.growfs 0 1" > rootdir/etc/fstab
 fi
 
+# Device-specific configs ported from mumuxiao722/sheng-fedora-packages (ALSA UCM2, Wi-Fi MAC,
+# Bluetooth MAC fix, quiet console, backlight sudoers, suspend tuning, udev internal storage rules)
+echo "📦 Installing Xiaomi Pad 6S Pro (sheng) device-specific configs..."
+rm -rf /tmp/sheng-fedora-packages
+if git clone --depth 1 https://github.com/mumuxiao722/sheng-fedora-packages.git /tmp/sheng-fedora-packages; then
+    # 1. ALSA UCM2 + modprobe config
+    mkdir -p rootdir/etc/modprobe.d rootdir/usr/share/alsa/ucm2/Xiaomi/sheng rootdir/usr/share/alsa/ucm2/conf.d/sm8550
+    cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/etc/modprobe.d/* rootdir/etc/modprobe.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/usr/share/alsa/ucm2/Xiaomi/sheng/* rootdir/usr/share/alsa/ucm2/Xiaomi/sheng/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/usr/share/alsa/ucm2/conf.d/sm8550/* rootdir/usr/share/alsa/ucm2/conf.d/sm8550/ 2>/dev/null || true
+
+    # 2. Device support configs (Wi-Fi MAC, quiet console, udev, rmtfs drop-in, suspend tuning, BT MAC fix, backlight sudoers)
+    mkdir -p rootdir/etc/sudoers.d rootdir/etc/NetworkManager/conf.d rootdir/etc/sysctl.d \
+             rootdir/etc/udev/rules.d rootdir/etc/systemd/system/rmtfs.service.d rootdir/usr/libexec
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/etc/sudoers.d/* rootdir/etc/sudoers.d/ 2>/dev/null || true
+    chmod 0440 rootdir/etc/sudoers.d/* 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/NetworkManager/conf.d/* rootdir/etc/NetworkManager/conf.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/modprobe.d/* rootdir/etc/modprobe.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/sysctl.d/* rootdir/etc/sysctl.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/udev/rules.d/* rootdir/etc/udev/rules.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/rmtfs.service.d/* rootdir/etc/systemd/system/rmtfs.service.d/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/libexec/* rootdir/usr/libexec/ 2>/dev/null || true
+    chmod 0755 rootdir/usr/libexec/bootmac-fix rootdir/usr/libexec/sheng-suspend-tuning 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/bootmac-fix-bluetooth.service rootdir/etc/systemd/system/ 2>/dev/null || true
+    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/sheng-suspend-tuning.service rootdir/etc/systemd/system/ 2>/dev/null || true
+    chroot rootdir systemctl enable bootmac-fix-bluetooth.service sheng-suspend-tuning.service 2>/dev/null || true
+    rm -rf /tmp/sheng-fedora-packages
+fi
+
+# Auto-bind Xiaomi Pad 6S Pro pogo-pin keyboard (nanosic_wn8030) after rootfs mount
+cat > rootdir/etc/systemd/system/nanosic-keyboard-bind.service <<'EOF'
+[Unit]
+Description=Bind Xiaomi Pad 6S Pro pogo-pin keyboard (nanosic_wn8030) after rootfs mount
+After=local-fs.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'if [ ! -e /sys/bus/i2c/drivers/nanosic_wn8030/2-004c ] && [ -w /sys/bus/i2c/drivers/nanosic_wn8030/bind ]; then echo 2-004c > /sys/bus/i2c/drivers/nanosic_wn8030/bind; fi'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# First-boot 6 GiB swapfile service (prevents macOS jetsam OOM kills on 7.3 GiB RAM)
+cat > rootdir/etc/systemd/system/sheng-swapfile.service <<'EOF'
+[Unit]
+Description=Create and enable 6 GiB swapfile on first boot
+After=local-fs.target systemd-growfs@-.service
+ConditionPathExists=!/swapfile
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'fallocate -l 6G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && (grep -q "^/swapfile " /etc/fstab || echo "/swapfile none swap sw,pri=10 0 0" >> /etc/fstab)'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+chroot rootdir systemctl enable nanosic-keyboard-bind.service sheng-swapfile.service 2>/dev/null || true
+chroot rootdir usermod -aG input,video,render,audio,bluetooth "$USERNAME" 2>/dev/null || true
+
 # Build initramfs explicitly for the installed kernel version in /lib/modules
 KVER=$(ls rootdir/lib/modules 2>/dev/null | head -n 1 || true)
 if [ -n "$KVER" ]; then
@@ -465,10 +529,17 @@ umount rootdir || true
 
 rm -rf rootdir
 
-# Verify filesystem integrity before compressing
+# Shrink ext4 image below 4 GiB (required by Xiaomi Pad 6S Pro ABL fastboot flash userdata,
+# which corrupts offsets >= 4 GiB; x-systemd.growfs expands / to full userdata on first boot)
 e2fsck -fy "$ROOTFS_IMG" || true
+resize2fs -M "$ROOTFS_IMG"
+EXT4_BLOCKS=$(dumpe2fs -h "$ROOTFS_IMG" 2>/dev/null | awk '/^Block count:/ {print $3}')
+if [ -n "$EXT4_BLOCKS" ] && [ "$EXT4_BLOCKS" -gt 0 ]; then
+    truncate -s $((EXT4_BLOCKS * 4096)) "$ROOTFS_IMG"
+fi
+e2fsck -fn "$ROOTFS_IMG" || true
 
-echo "✅ DONE: $ROOTFS_IMG"
+echo "✅ DONE: $ROOTFS_IMG ($(du -h "$ROOTFS_IMG" | cut -f1))"
 
 # compress
 echo "🗜️ compressing..."
