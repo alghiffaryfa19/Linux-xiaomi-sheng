@@ -19,6 +19,14 @@ on:
         description: "Nama partisi (PARTLABEL) untuk dual boot (default: linux)"
         required: false
         default: "linux"
+      page_size:
+        description: "ARM64 kernel page size (4k = standard, 16k = Apple Silicon native 16KB)"
+        options:
+          - 4k
+          - 16k
+        required: true
+        type: choice
+        default: "4k"
 
 jobs:
   build:
@@ -78,7 +86,8 @@ jobs:
             "${{ github.event.inputs.kernel_version || '7.3.4' }}" \
             "${{ github.workspace }}" \
             "${{ github.event.inputs.boot_mode || 'dual' }}" \
-            "${{ github.event.inputs.dual_partition || 'linux' }}"
+            "${{ github.event.inputs.dual_partition || 'linux' }}" \
+            "${{ github.event.inputs.page_size || '4k' }}"
 
           echo "✅ 内核编译完成"
           echo "📊 编译后ccache统计:"

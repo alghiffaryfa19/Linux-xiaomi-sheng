@@ -1,11 +1,12 @@
 BOOT_MODE="${3:-dual}"
 DUAL_PARTLABEL="${4:-linux}"
+PAGE_SIZE="${5:-4k}"
 if [ "$BOOT_MODE" = "single" ]; then
     ROOT_PARTLABEL="userdata"
 else
     ROOT_PARTLABEL="$DUAL_PARTLABEL"
 fi
-echo "⚙️ Boot mode: $BOOT_MODE (root=PARTLABEL=$ROOT_PARTLABEL)"
+echo "⚙️ Boot mode: $BOOT_MODE (root=PARTLABEL=$ROOT_PARTLABEL, page_size=$PAGE_SIZE)"
 
 # 仅在未设置环境变量时配置ccache
 if [ -z "$CCACHE_DIR" ]; then
@@ -47,7 +48,13 @@ for p in ../patch/*.patch; do
 done
 
 cp ../sm8550.config .config
+if [ "$PAGE_SIZE" = "16k" ]; then
+    echo "⚙️ Enabling CONFIG_ARM64_16K_PAGES=y (native Apple Silicon 16KB page size)..."
+    ./scripts/config --disable ARM64_4K_PAGES --disable ARM64_64K_PAGES --enable ARM64_16K_PAGES
+    ./scripts/config --set-str LOCALVERSION "-16k"
+fi
 make ARCH=arm64 CC="ccache clang" LLVM=1 olddefconfig
+grep -E "CONFIG_ARM64_.*_PAGES|CONFIG_LOCALVERSION=" .config || true
 
 make -j$(nproc) ARCH=arm64 CC="ccache clang" LLVM=1
 _kernel_version="$(make kernelrelease -s)"
