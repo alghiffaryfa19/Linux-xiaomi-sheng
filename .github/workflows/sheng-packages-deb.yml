@@ -60,7 +60,6 @@ jobs:
           cp -a /tmp/sheng-fedora-packages/sheng-device-support/etc/sudoers.d/* "$PKG/etc/sudoers.d/" 2>/dev/null || true
           chmod 0440 "$PKG/etc/sudoers.d/"* 2>/dev/null || true
           cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/NetworkManager/conf.d/* "$PKG/etc/NetworkManager/conf.d/" 2>/dev/null || true
-          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/modprobe.d/* "$PKG/etc/modprobe.d/" 2>/dev/null || true
           cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/sysctl.d/* "$PKG/etc/sysctl.d/" 2>/dev/null || true
           cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/udev/rules.d/* "$PKG/etc/udev/rules.d/" 2>/dev/null || true
           cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/rmtfs.service.d/* "$PKG/etc/systemd/system/rmtfs.service.d/" 2>/dev/null || true
