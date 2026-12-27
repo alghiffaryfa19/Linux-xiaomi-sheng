@@ -24,7 +24,7 @@ curl -fL --progress-bar -o "$TMP_DIR/libva-v4l2-iris_arm64.deb" \
 
 echo "[2/3] Memasang paket lewat apt..."
 apt-get update
-apt-get install -y --reinstall \
+apt-get install -y --reinstall -o Dpkg::Options::="--force-overwrite" \
   "$TMP_DIR/xiaomi-sheng-device-support_arm64.deb" \
   "$TMP_DIR/libva-v4l2-iris_arm64.deb"
 
