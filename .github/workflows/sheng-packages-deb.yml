@@ -1,0 +1,201 @@
+name: Build Xiaomi Pad 6S Pro (sheng) Device Support & Iris VA-API .deb Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+      publish_release:
+        description: "Publish .deb packages to GitHub Release tag sheng-packages-latest"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-sheng-debs:
+    name: Build xiaomi-sheng-device-support & libva-v4l2-iris (arm64 .deb)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Linux-xiaomi-sheng
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential meson ninja-build pkg-config git curl ca-certificates \
+            libva-dev libdrm-dev libegl-dev libgles2-mesa-dev libgbm-dev libvulkan-dev
+
+      - name: Build xiaomi-sheng-device-support_arm64.deb
+        run: |
+          VER="${{ inputs.version || '0.1.0' }}-$(date -u +%Y%m%d)+${GITHUB_SHA::7}"
+          PKG="pkg-device-support"
+          rm -rf "$PKG" /tmp/sheng-fedora-packages
+          git clone --depth 1 https://github.com/mumuxiao722/sheng-fedora-packages.git /tmp/sheng-fedora-packages
+
+          mkdir -p \
+            "$PKG/DEBIAN" \
+            "$PKG/etc/modprobe.d" \
+            "$PKG/etc/sudoers.d" \
+            "$PKG/etc/NetworkManager/conf.d" \
+            "$PKG/etc/sysctl.d" \
+            "$PKG/etc/udev/rules.d" \
+            "$PKG/etc/systemd/system/rmtfs.service.d" \
+            "$PKG/usr/libexec" \
+            "$PKG/usr/share/alsa/ucm2/Xiaomi/sheng" \
+            "$PKG/usr/share/alsa/ucm2/conf.d/sm8550"
+
+          # ALSA UCM2 & modprobe
+          cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/etc/modprobe.d/* "$PKG/etc/modprobe.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/usr/share/alsa/ucm2/Xiaomi/sheng/* "$PKG/usr/share/alsa/ucm2/Xiaomi/sheng/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/alsa-xiaomi-sheng/usr/share/alsa/ucm2/conf.d/sm8550/* "$PKG/usr/share/alsa/ucm2/conf.d/sm8550/" 2>/dev/null || true
+
+          # Device support configs & services
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/etc/sudoers.d/* "$PKG/etc/sudoers.d/" 2>/dev/null || true
+          chmod 0440 "$PKG/etc/sudoers.d/"* 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/NetworkManager/conf.d/* "$PKG/etc/NetworkManager/conf.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/modprobe.d/* "$PKG/etc/modprobe.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/sysctl.d/* "$PKG/etc/sysctl.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/udev/rules.d/* "$PKG/etc/udev/rules.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/rmtfs.service.d/* "$PKG/etc/systemd/system/rmtfs.service.d/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/libexec/* "$PKG/usr/libexec/" 2>/dev/null || true
+          chmod 0755 "$PKG/usr/libexec/bootmac-fix" "$PKG/usr/libexec/sheng-suspend-tuning" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/bootmac-fix-bluetooth.service "$PKG/etc/systemd/system/" 2>/dev/null || true
+          cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/sheng-suspend-tuning.service "$PKG/etc/systemd/system/" 2>/dev/null || true
+
+          # Pogo-pin keyboard auto-bind service
+          cat > "$PKG/etc/systemd/system/nanosic-keyboard-bind.service" <<'EOF'
+          [Unit]
+          Description=Bind Xiaomi Pad 6S Pro pogo-pin keyboard (nanosic_wn8030) after rootfs mount
+          After=local-fs.target
+          Before=getty@tty1.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/sh -c 'if [ ! -e /sys/bus/i2c/drivers/nanosic_wn8030/2-004c ] && [ -w /sys/bus/i2c/drivers/nanosic_wn8030/bind ]; then echo 2-004c > /sys/bus/i2c/drivers/nanosic_wn8030/bind; fi'
+          RemainAfterExit=yes
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          # First-boot 6 GiB swapfile service
+          cat > "$PKG/etc/systemd/system/sheng-swapfile.service" <<'EOF'
+          [Unit]
+          Description=Create and enable 6 GiB swapfile on first boot
+          After=local-fs.target systemd-growfs@-.service
+          ConditionPathExists=!/swapfile
+
+          [Service]
+          Type=oneshot
+          ExecStart=/bin/sh -c 'fallocate -l 6G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && (grep -q "^/swapfile " /etc/fstab || echo "/swapfile none swap sw,pri=10 0 0" >> /etc/fstab)'
+          RemainAfterExit=yes
+
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+
+          cat > "$PKG/DEBIAN/control" <<EOF
+          Package: xiaomi-sheng-device-support
+          Version: $VER
+          Section: misc
+          Priority: optional
+          Architecture: arm64
+          Maintainer: alghiffaryfa19 <alghiffaryfa19@users.noreply.github.com>
+          Depends: systemd, udev
+          Description: Xiaomi Pad 6S Pro (sheng) Linux device-specific configs and services
+           Ported from mumuxiao722/sheng-fedora-packages for Debian Trixie ARM64:
+           ALSA UCM2, Wi-Fi/BT MAC fix, quiet console, backlight sudoers, suspend tuning,
+           nanosic pogo-pin keyboard auto-bind, and 6 GiB swapfile service.
+          EOF
+
+          cat > "$PKG/DEBIAN/postinst" <<'EOF'
+          #!/bin/sh
+          set -e
+          if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload || true
+            systemctl enable --now nanosic-keyboard-bind.service 2>/dev/null || true
+            systemctl enable bootmac-fix-bluetooth.service sheng-suspend-tuning.service sheng-swapfile.service 2>/dev/null || true
+            udevadm control --reload-rules 2>/dev/null || true
+          fi
+          EOF
+          chmod 0755 "$PKG/DEBIAN/postinst"
+
+          mkdir -p out-debs
+          dpkg-deb --build --root-owner-group "$PKG" out-debs/xiaomi-sheng-device-support_arm64.deb
+          ls -lh out-debs/xiaomi-sheng-device-support_arm64.deb
+
+      - name: Build libva-v4l2-iris_arm64.deb (Qualcomm Iris V4L2 VA-API driver)
+        run: |
+          COMMIT="0bf39a031d1860c526dd4e6523e9d5ea7180a50b"
+          TRACKED_SHA256="183a9a332b54bb95d10f5ccbaad49640017beebbf5ea7ae9dc01b99361944f6f"
+          VER="0.1.0-git${COMMIT::7}+$(date -u +%Y%m%d)"
+          PKG="$PWD/pkg-iris"
+          rm -rf "$PKG" iris-src iris-build
+
+          git clone https://github.com/FFT-infra/qualcomm-iris-vaapi.git iris-src
+          git -C iris-src checkout -q "$COMMIT"
+
+          meson setup iris-build iris-src --prefix=/usr --libdir=/usr/lib/aarch64-linux-gnu --buildtype=release
+          ninja -C iris-build v4l2_drv_video
+
+          mkdir -p "$PKG/DEBIAN"
+          (
+            cd iris-src
+            DESTDIR="$PKG" \
+            IRIS_INSTALL_PREFIX=/usr \
+            IRIS_VA_DRIVER_DIR=/usr/lib/aarch64-linux-gnu/dri \
+            IRIS_SOURCE_COMMIT="$COMMIT" \
+            IRIS_TRACKED_SOURCE_SHA256="$TRACKED_SHA256" \
+            IRIS_SOURCE_DIRTY=0 \
+              sh scripts/install-system.sh "$PWD/../iris-build"
+            strip --strip-unneeded "$PKG/usr/lib/aarch64-linux-gnu/dri/v4l2_drv_video.so" || true
+            sh scripts/refresh-install-manifest.sh \
+              "$PKG/usr/share/iris-vaapi/install-manifest.txt" \
+              "$PKG/usr/lib/aarch64-linux-gnu/dri/v4l2_drv_video.so" || true
+          )
+
+          cat > "$PKG/DEBIAN/control" <<EOF
+          Package: libva-v4l2-iris
+          Version: $VER
+          Section: video
+          Priority: optional
+          Architecture: arm64
+          Maintainer: alghiffaryfa19 <alghiffaryfa19@users.noreply.github.com>
+          Depends: libva2, libdrm2, libegl1, libgbm1, v4l-utils
+          Recommends: vainfo, mesa-vulkan-drivers
+          Description: VA-API driver for Qualcomm Iris V4L2 video decoder/encoder (SM8550 sheng)
+           Built from FFT-infra/qualcomm-iris-vaapi for Debian ARM64.
+          EOF
+
+          dpkg-deb --build --root-owner-group "$PKG" out-debs/libva-v4l2-iris_arm64.deb
+          ls -lh out-debs/
+
+      - name: Upload .deb artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-device-debs
+          path: out-debs/*.deb
+          retention-days: 30
+
+      - name: Publish to GitHub Release (sheng-packages-latest)
+        if: ${{ inputs.publish_release != false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="sheng-packages-latest"
+          NOTES="Xiaomi Pad 6S Pro (sheng) Debian ARM64 device support & Qualcomm Iris V4L2 VA-API packages (${GITHUB_SHA::7})."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out-debs/*.deb --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" out-debs/*.deb \
+              --title "Sheng Device Support & Iris VA-API (Latest)" \
+              --notes "$NOTES"
+          fi
