@@ -436,7 +436,6 @@ if git clone --depth 1 https://github.com/mumuxiao722/sheng-fedora-packages.git 
     cp -a /tmp/sheng-fedora-packages/sheng-device-support/etc/sudoers.d/* rootdir/etc/sudoers.d/ 2>/dev/null || true
     chmod 0440 rootdir/etc/sudoers.d/* 2>/dev/null || true
     cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/NetworkManager/conf.d/* rootdir/etc/NetworkManager/conf.d/ 2>/dev/null || true
-    cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/modprobe.d/* rootdir/etc/modprobe.d/ 2>/dev/null || true
     cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/sysctl.d/* rootdir/etc/sysctl.d/ 2>/dev/null || true
     cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/udev/rules.d/* rootdir/etc/udev/rules.d/ 2>/dev/null || true
     cp -a /tmp/sheng-fedora-packages/sheng-device-support/usr/lib/systemd/system/rmtfs.service.d/* rootdir/etc/systemd/system/rmtfs.service.d/ 2>/dev/null || true
